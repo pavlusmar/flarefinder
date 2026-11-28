@@ -26,7 +26,12 @@ ANALYSIS_MODEL = "@cf/openai/gpt-oss-120b"
 EVALUATION_MODEL = "@cf/zai-org/glm-4.7-flash"
 PLANNER_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
 QUALITY_THRESHOLD = "85"
-REVISION_LIMIT = "2"
+REVISION_LIMIT = "1"
+# Provider counts settle each reservation when available. Unknown usage retains its estimate.
+RUN_TOKEN_BUDGET = "39000"
+EVIDENCE_CHARS = "16000"
+ANALYSIS_OUTPUT_TOKENS = "4800"
+REVIEW_OUTPUT_TOKENS = "2600"
 REASONING_PIPELINE = "v6"
 ANALYST_MODELS = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 

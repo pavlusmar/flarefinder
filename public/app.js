@@ -105,7 +105,7 @@ function igniteQuadrant(potential,readiness) {
 }
 function priorityFor(c) {
   const p = pursuitFor(c);
-  const baseScore = c.status === "complete" && p?.status === "scored" ? (attractivenessFor(c)?.total ?? p.total) : null;
+  const baseScore = c.summary && p?.status === "scored" ? (attractivenessFor(c)?.total ?? p.total) : null;
   const tas = tasTableValue(c);
   // Illustrative planning bands, not official Cloudflare thresholds.
   const tasScore = tas == null ? null : tas < 10000 ? 20 : tas < 25000 ? 40 : tas < 50000 ? 60 : tas < 100000 ? 80 : 100;
@@ -197,7 +197,7 @@ const CASE_STUDIES = [
 ];
 
 function accountPriority(company, opportunities, signals, hiring = []) {
-  if (company.status !== "complete") return { tier: "Not assessed", reason: "Research pending or unavailable" };
+  if (!company.summary && company.status !== "complete") return { tier: "Not assessed", reason: "Research pending or unavailable" };
   const digital = company.digital_native === "yes";
   const high = opportunities.filter(o => o.confidence === "high").length;
   const medium = opportunities.filter(o => o.confidence === "medium").length;
@@ -346,7 +346,7 @@ function listHtml(value) {
 function renderResearchQuality(company) {
   const q = company.quality;
   const stage = company.stage ? '<p class="meta" id="processingStage">Processing stage · ' + esc(company.stage.replace(/_/g, " ")) + '</p>' : "";
-  if (!q) return stage + '<p class="meta">Research quality · No independent review recorded</p>';
+  if (!q) return stage + '<p class="meta">Research quality · No published review recorded</p>';
   const dimensions = Object.entries(q.dimensions || {}).map(([key,value]) =>
     '<li>' + esc(key.replace(/_/g, " ")) + ' · ' + esc(typeof value === "object" ? value?.score : value) + '</li>').join("");
   return stage + `<details class="brief-details" ${q.status === "passed" ? "" : "open"}><summary>Research quality · ${esc(q.score ?? "Unscored")} · ${esc(q.status)}</summary>
@@ -356,7 +356,7 @@ function renderResearchQuality(company) {
     <ul>${dimensions}</ul>
     ${(q.warnings || []).map(w => '<p>' + esc(w) + '</p>').join("")}
     <p>Reference cases · ${(q.references || []).map(r => esc(typeof r === "string" ? r : r.name)).join(", ") || "None"}</p>
-    <button type="button" id="versionHistory">Compare saved versions</button><div id="versionOutput"></div></details>`;
+    </details>`;
 }
 
 function researchButtonText(status) {
@@ -417,7 +417,7 @@ async function detail(id, silent = false) {
     const mainOpportunity = opportunities.find(o => o.confidence !== "low" && /\[S\d+\]/.test(o.evidence || ""));
     const reason = ([businessHighlights[0]?.priority ? businessHighlights[0].priority + " " + businessHighlights[0].evidence : "", mainOpportunity?.signal || "", mainOpportunity?.pillar ? mainOpportunity.pillar + " discovery hypothesis — not a verified requirement" : ""].filter(Boolean).join(" · ") || priority.reason);
     const scoredAt = sources[0]?.scored_at || c.researched_at;
-    const scoreCaveat = "Attractiveness and readiness use the saved Clef assessments. TAS is illustrative.";
+    const scoreCaveat = "Attractiveness and readiness use the published evidence scores. TAS is illustrative.";
     const relatedPriority = priorities.find(p => p.id && p.id === mainOpportunity?.priority_id);
     const commercialNarrative = mainOpportunity ? [
       {label:"Business priority", value:relatedPriority ? relatedPriority.priority + " — " + relatedPriority.why_it_matters + " " + relatedPriority.evidence : "Priority linkage requires verification"},
@@ -440,7 +440,7 @@ async function detail(id, silent = false) {
         : c.status === "pending"
           ? "Research is queued. Scheduled processing runs every 5 minutes."
           : c.status === "failed"
-            ? "Research failed. You can retry it."
+            ? (c.error || "Latest run failed.") + (c.summary ? " Showing the previous publication." : " No report published.")
             : c.status === "complete"
               ? "Saved report available."
               : "Research has not yet been completed.";
@@ -493,6 +493,8 @@ async function detail(id, silent = false) {
         <button type="button" id="reanalyze" ${["running","queued"].includes(c.status) ? "disabled" : ""}>Run analysis</button>
       </details>` : ""}
       ${renderResearchQuality(c)}
+      <button type="button" id="versionHistory">Compare saved versions and inspect unpublished candidates</button>
+      <div id="versionOutput" aria-live="polite"></div>
             <p class="info" id="researchFeedback" role="status" aria-live="polite"></p>
 
       <div class="priority-summary brief-hero">
@@ -539,8 +541,8 @@ async function detail(id, silent = false) {
       <details class="brief-details"><summary>Supporting commercial reasoning</summary>
       ${commercialNarrative.map(step => '<div class="brief-signal"><strong>' + esc(step.label) + '</strong><p>' + cite(step.value) + '</p></div>').join("")}
       </details>
-      <details class="brief-details"><summary>IGNITE scoring and saved Clef assessment</summary>
-      <h3>Account attractiveness · IGNITE (saved Clef)</h3>
+      <details class="brief-details"><summary>IGNITE scoring and saved assessment</summary>
+      <h3>Account attractiveness · IGNITE · ${esc(pursuit?.model || "Unscored")}</h3>
       ${pursuit?.status === 'scored' && pursuit.account ? `
         <p><strong>${esc(pursuit.account.total)}/100 base · ${esc(priority.score)}/100 account potential</strong></p>
         <p class="meta">Is this company worth pursuing? Not a confirmed Cloudflare opportunity.</p>
@@ -556,7 +558,7 @@ async function detail(id, silent = false) {
         <p class="meta">How much of the technical need, timing and access is actually evidenced?</p>
         ${(pursuit.readiness?.dimensions || []).map(d => `
           <div class="opportunity"><strong>${esc(d.label)}: ${esc(Math.round(d.score / 4 * d.weight))}/${esc(d.weight)} points</strong>
-          <div class="meta">Clef rubric: ${esc(d.score)}/4</div></div>`).join('')}
+          <div class="meta">Saved rubric: ${esc(d.score)}/4</div></div>`).join('')}
         <p><strong>Suggested next action:</strong> ${esc(({Pursue:"Prioritize AE discovery; involve SE after qualification.",Develop:"Develop account and validate initiative timing.",Activate:"Qualify efficiently against commercial potential.",Nurture:"Monitor triggers."})[priority.tier] || "Research required")}</p>
         <p><strong>Best-supported pillar:</strong> ${esc(pursuit.primary_pillar || 'Not established')}</p>
         <p class="meta">${esc(pursuit.caveat || '')}</p>
@@ -803,9 +805,28 @@ async function detail(id, silent = false) {
       try {
         const data = await api("/api/research/" + encodeURIComponent(id) + "/versions");
         if (currentCompanyId !== id) return;
-        output.innerHTML = data.runs.map(run => `<details><summary>${esc(run.analyzed_at || run.run_id)} · ${esc(run.mode)} · ${esc(run.analyst_model)}</summary>
-          ${run.versions.map(v => `<details><summary>Version ${esc(v.version)} · ${esc(v.evaluation?.score ?? "Unevaluated")}</summary>
-            <pre style="white-space:pre-wrap">${esc(JSON.stringify({report:v.report,evaluation:v.evaluation,inference:v.usage},null,2))}</pre></details>`).join("")}</details>`).join("") || "No saved analysis versions.";
+        output.innerHTML = data.runs.map((run,i) => `<details ${i===0?"open":""}><summary>${esc(run.created_at)} · ${esc(run.stage)}</summary>
+          ${i===0 && run.stage==="Failed" && ["quota","budget"].includes(run.usage?.stopped?.reason)?`<button data-resume="${esc(run.run_id)}">Resume saved checkpoint</button>`:""}
+          ${run.usage?.calls?.length ? '<p>Run tokens reported by provider · '+["input_tokens","output_tokens"].map(k=>k.replace("_tokens","")+" "+run.usage.calls.reduce((n,c)=>n+(c[k]??0),0).toLocaleString()).join(" · ")+" · Calls missing usage: "+run.usage.calls.filter(c=>c.input_tokens==null||c.output_tokens==null).length+"</p>" : ""}
+          ${run.versions.map(v => {
+            const published=run.stage==="Final report" && run.quality?.selected_version===v.version;
+            const label=v.evaluation?.passed?"Passed":v.evaluation?.status==="evaluated"?"Below quality threshold":v.evaluation?.error||"Pending review";
+            const calls=[...Object.values(run.usage?.reasoning_usage||{}),v.usage?.analyst,v.usage?.initial_evaluator_usage,v.usage?.evaluator].filter(Boolean);
+            const tokens=key=>calls.some(call=>Number.isFinite(call[key]))?calls.reduce((n,call)=>n+(call[key]||0),0).toLocaleString():"Unavailable";
+            return `<details><summary>Candidate ${esc(v.version)} · Analysis saved · ${esc(label)} · ${published?"Published":"Unpublished"}</summary>
+              <p>Reported synthesis and review tokens · Input ${tokens("input_tokens")} · Output ${tokens("output_tokens")}</p>
+              ${!v.evaluation?.passed && ["Final report","Failed"].includes(run.stage) && !["queued","running"].includes(c.status)?`<button data-review="${esc(run.run_id)}" data-version="${esc(v.version)}">Retry evaluation only</button>`:""}
+              <pre style="white-space:pre-wrap">${esc(JSON.stringify({report:v.report,evaluation:v.evaluation,inference:v.usage},null,2))}</pre></details>`;
+          }).join("")}</details>`).join("") || "No saved analysis versions.";
+        for(const button of output.querySelectorAll("[data-review],[data-resume]")) button.onclick=async()=>{
+          button.disabled=true;
+          try {
+            const action=button.dataset.resume?"/runs/"+encodeURIComponent(button.dataset.resume)+"/resume":
+              "/versions/"+encodeURIComponent(button.dataset.review)+"/"+button.dataset.version+"/evaluate";
+            await api("/api/research/"+encodeURIComponent(id)+action,{method:"POST"});
+            button.textContent=button.dataset.resume?"Checkpoint queued":"Evaluation queued";
+          } catch(err) {button.disabled=false;notice(err.message);}
+        };
       } catch (error) { output.textContent = error.message; }
     };
     if (!silent && c.status === "failed" && c.error) {

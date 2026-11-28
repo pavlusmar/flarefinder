@@ -33,7 +33,7 @@ const evidence=[
   {url:'https://example.test/developer',title:'Developer documentation',snippet:'Fixture provides a documented customer API.'},
   {url:'https://investor.test/portfolio',title:'Investor thesis',snippet:'Fixture provides software to enterprise buyers.'}
 ];
-function draft(n){return {digital_native:'yes',digital_native_reason:'Software [S1]',summary:'Draft '+n+' [S1]',
+function draft(n){return {claim_ledger:[{kind:'documented fact',claim:'Subscription product',support:[{id:'S1',quote:'recurring subscription product'}]}],digital_native:'yes',digital_native_reason:'Software [S1]',summary:'Draft '+n+' [S1]',
   customer_perspective:{mission:'',priorities:[{id:'P1',priority:'Serve subscribers',initiative:'customer API',basis:'inferred',evidence:'(S1, S2)',why_it_matters:'Recurring subscriptions [S1]'}]},
   technical_signals:['Customer API (S2)'],growth_signals:[],questions:['What changed?'],ai_signals:[],hiring_signals:[],
   recommended_stakeholders:[],cloudflare_opportunities:[],confidence:'medium'};}
@@ -171,11 +171,111 @@ test('V6 saved replay retains the published brief and checkpoints the failed eva
   await x.api('research/fixture/reanalyze','POST');
   const row=await x.finish();
   assert.equal(row.summary,'Prior report');
-  assert.equal(row.status,'complete');
+  assert.equal(row.status,'failed');
   const run=(await (await x.api('research/fixture/versions')).json()).runs[0];
   assert.equal(run.stage,'Failed');
   assert.equal(run.quality.score,null);
   assert.equal(run.versions.length,1);
   assert.equal(run.usage.search_calls,0);
-  assert.deepEqual(Object.keys(x.analyses[0].references[0]).sort(),['methodology','name','why']);
+  assert.equal(run.usage.source_manifest.length,evidence.length);
+  assert.equal(run.usage.calls.length,2);
+  assert.equal(run.usage.calls[0].input_tokens+run.usage.calls[0].output_tokens,75);
+  assert.equal(x.analyses.length,1);
+  assert.equal(x.seen.length,1);
+  assert.equal(x.seen[0].references,undefined);
+  assert.ok(x.seen[0].dossier.sources.every(s=>s.excerpts.length));
+  const route='research/fixture/versions/'+run.run_id+'/1/evaluate';
+  const calls=[];
+  x.env.AI.run=async(model,input)=>{
+    calls.push(model);
+    assert.ok(input.messages);
+    if(calls.length===1) throw Object.assign(new Error('private response body'),{status:503});
+    return {response:JSON.stringify(grade(20)),usage:{prompt_tokens:125,completion_tokens:45}};
+  };
+  assert.equal((await x.api(route,'POST',undefined,false)).status,401);
+  assert.equal((await x.api(route,'POST')).status,202);
+  assert.equal((await x.api(route,'POST')).status,409);
+  const published=await x.finish();
+  // The retry retains the original threshold. This grade falls below 85.
+  assert.equal(published.status,'failed');
+  assert.equal(calls.length,2);
+  const history=(await (await x.api('research/fixture/versions')).json()).runs;
+  assert.deepEqual(history[0].versions[0].report,run.versions[0].report);
+  assert.equal(history[0].versions[0].usage.evaluator.input_tokens,125);
+  assert.deepEqual(history[1].versions,run.versions);
+  assert.doesNotMatch(JSON.stringify(history),/private response body/);
+  assert.equal(history[0].versions[0].usage.evaluator_failures[0].status,503);
+  x.env.AI.run=async()=>({response:JSON.stringify({...grade(20),dimensions:{strategy:20,execution:20,economics:15,commercial:15,evidence:10,timing:10,limitations:5,discovery:5}})});
+  assert.equal((await x.api('research/fixture/versions/'+history[0].run_id+'/1/evaluate','POST')).status,202);
+  const passed=await x.finish();
+  assert.equal(passed.status,'complete');
+  assert.equal(passed.quality.status,'passed');
+  const pursuit=JSON.parse(passed.sources)[0].pursuit_score;
+  assert.equal(pursuit.model,'evidence-rules-v1');
+  assert.equal(pursuit.readiness.total,0);
+  assert.deepEqual(passed.summary,run.versions[0].report.summary);
+  assert.equal((await x.api(route,'POST')).status,202);
+  const archived=await x.finish();
+  assert.equal(archived.stage,'Historical candidate reviewed');
+  assert.equal(archived.quality.run_id,passed.quality.run_id);
+  assert.equal(archived.summary,passed.summary);
+  x.db.prepare("UPDATE analysis_versions SET report=json_set(report,'$.summary','tampered') WHERE run_id=?").run(run.run_id);
+  assert.equal((await x.api(route,'POST')).status,409);
+});
+
+test('9fin frozen evidence exercises the compact requests and documented GLM request shape',async()=>{
+  const fixed=require('./fixtures/9fin-fixed.json'), candidate=require('./experiments/sample-q.json');
+  const requests=[];
+  const x=setup([],{REASONING_PIPELINE:'v6',REVISION_LIMIT:'0',EVALUATION_MODEL:'@cf/zai-org/glm-4.7-flash'});
+  x.db.prepare('UPDATE companies SET name=?').run(fixed.company);
+  x.db.prepare('UPDATE research SET sources=?').run(JSON.stringify(fixed.sources));
+  const raw=structuredClone(candidate);
+  raw.claim_ledger=[{kind:'stated ambition',claim:'Shared model components are a hiring remit.',support:[{id:'S3',quote:'reusable components for serving models'}]}];
+  const opp=raw.cloudflare_opportunities[0];
+  opp.product='AI Gateway';opp.pillar='Protect';
+  raw.cloudflare_opportunities.push({...opp,product:'Cloudflare Access',evidence:'Credit research product [S2]'});
+  x.env.AI.run=async(model,input)=>{
+    requests.push({model,chars:input.messages.reduce((sum,m)=>sum+m.content.length,0)});
+    const payload=JSON.parse(input.messages[1].content);
+    if(model.includes('glm')){
+      assert.equal(input.prompt,undefined);
+      assert.equal(input.max_completion_tokens,2600);
+      assert.equal(payload.references,undefined);
+      assert.deepEqual(payload.report.cloudflare_opportunities.map(o=>o.pillar),['Build']);
+      const retained=payload.report.cloudflare_opportunities[0];
+      assert.deepEqual(retained.source_ids,['S2','S3']);
+      assert.match(retained.limitations,/existing gateway|internal traces/i);
+      assert.match(retained.success_metric,/attributable/i);
+      assert.ok(payload.report.customer_perspective.priorities.some(p=>p.id===retained.priority_id));
+      assert.match(retained.discovery_question,/decision/i);
+      assert.equal(payload.report.claim_ledger[0].support[0].id,'S3');
+      assert.ok(payload.report.validation_issues.some(i=>i.includes('Cloudflare Access')));
+      throw Object.assign(new Error('daily neuron quota'),{status:429});
+    }
+    assert.deepEqual(payload.sources.map(s=>s.id),fixed.sources.map(s=>s.id));
+    return {response:JSON.stringify(raw)};
+  };
+  await x.api('research/fixture/reanalyze','POST');
+  const row=await x.finish();
+  assert.equal(requests.length,2);
+  assert.ok(requests[0].chars<18000 && requests[1].chars<24000);
+  assert.equal(row.status,'failed'); assert.match(row.error,/quota/);
+  assert.equal(x.db.prepare('SELECT dossier FROM analysis_runs').get().dossier.includes(fixed.sources[0].snippet),true);
+  console.log('Frozen 9fin request characters',JSON.stringify(requests));
+});
+
+test('budget stops before dispatch and resumes from the saved stage',async()=>{
+  const x=setup(['broken'],{REASONING_PIPELINE:'v6',RUN_TOKEN_BUDGET:'1'});
+  await x.api('research/fixture/reanalyze','POST');
+  const row=await x.finish();
+  assert.equal(x.analyses.length,0);
+  assert.match(row.error,/budget/);
+  const run=x.db.prepare('SELECT * FROM analysis_runs').get();
+  assert.equal(JSON.parse(run.usage).stopped.stage,'Strategic analysis');
+  assert.ok(run.dossier);
+  x.env.RUN_TOKEN_BUDGET='39000';
+  assert.equal((await x.api('research/fixture/runs/'+run.run_id+'/resume','POST')).status,202);
+  await x.finish();
+  assert.equal(x.analyses.length,1);
+  assert.equal(x.db.prepare('SELECT count(*) n FROM analysis_runs').get().n,1);
 });

@@ -21,3 +21,25 @@ export function capabilityProfiles() {
     pillar,product,docs:"https://developers.cloudflare.com/"+path+"/",problem,deployment,incumbent,positioning,limitations,value,question
   }));
 }
+
+// These cues select product documentation for the analyst. They supply no evidence of need.
+const workloadCues:Record<string,RegExp>={
+  "AI Gateway":/model.serving|inference|gateway|language model|\bllm\b/i,
+  "Workers AI":/model.serving|model hosting|inference|language model/i,
+  "Workers":/serverless|request handler|webhook|edge comput/i,
+  "Agents SDK":/agentic|\bagents?\b|orchestrat/i,
+  "Sandbox SDK":/untrusted code|sandbox|code execution/i,
+  "Durable Objects":/synchroni[sz]|multiplayer|per.room|actor model/i,
+  "R2":/object storage|bucket|egress|large binary|media asset/i,
+  "D1":/sqlite|relational storage/i,
+  "CDN":/cacheable|content delivery|media delivery|origin traffic/i,
+  "DNS":/\bdns\b|domain resolution/i,
+  "Cloudflare WAN":/sd.wan|private network|branch connectivity/i,
+  "API Shield":/customer.facing api|external api|api gateway|webhook|api endpoint/i,
+  "WAF and DDoS protection":/unwanted traffic|ddos|bot traffic|application firewall/i,
+  "Cloudflare Access":/workforce access|employee access|internal app|private app|contractor access/i
+};
+export function relevantProfiles(excerpts:string) {
+  return capabilityProfiles().filter(cap=>workloadCues[cap.product]?.test(excerpts)
+    || excerpts.toLowerCase().includes("cloudflare "+cap.product.toLowerCase()));
+}

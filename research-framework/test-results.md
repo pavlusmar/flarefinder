@@ -32,3 +32,21 @@ The development branch is `research/strategic-rebuild`. The production deploymen
 Use Node 24. Install dependencies with `npm install --legacy-peer-deps`, then run `npm run typecheck`, `node --check public/app.js`, `node --test tests/*.test.*`, `node tests/baseline-replay.mjs` and `npx wrangler deploy --dry-run`. The historical comparison needs Git history containing 549f80b.
 
 For live acceptance, use a separately provisioned staging Worker, D1 and queues, apply the additive migrations to that database, and configure Workers AI, Tavily and the admin token on staging. The checked-in Wrangler settings refer to the existing application, so choose the staging bindings explicitly before any deployment. On a staging company with saved sources, choose **Reanalyze saved evidence** twice with the same analyst, changing only **Use reference reports**. For an exact historical run use the authenticated replay endpoint and the same `dossier_run_id` for both arms. Repeat on held-out accounts. Compare initial and selected versions, inspect failures, confirm unchanged evidence timestamps and zero search calls, and record tokens and elapsed time. Use the optional `tests/live-evaluator.mjs --live` harness on the flawed public fixtures to check the actual judge. No credentials belong in the repository.
+
+## Compact V6 staging replay, 28 November 2026
+
+An offline Worker replay used the four public abstracts in `tests/fixtures/9fin-fixed.json` and the supplied sample Q candidate. Both revisions used the same sources and authored candidate, with scripted intermediate outputs and one independent review. The measurement sums system and user content characters for analyst and reviewer calls. It excludes Clef and makes zero live model calls.
+
+| Measurement | Previous V6 (44a006ba) | Compact V6 |
+| --- | ---: | ---: |
+| Analyst calls before first review | 4 | 1 |
+| Analyst and reviewer input characters | 96,284 | 19,509 |
+| Reviewer input characters | 25,811 | 14,999 |
+
+This measures a 79.7% reduction in prompt characters on the frozen fixture. Actual model token use and independent commercial quality on the November 28 staging dossier remain unmeasured. The reported pre-review baseline was 102,420 tokens. A 60–75% reduction corresponds to 25,605–40,968 tokens. Compare matching stages on the same saved evidence and report reviewer consumption separately.
+
+The staging configuration reserves an estimated input size plus the output allowance before each inference attempt. Provider-reported input and output counts replace that reservation when available. Unknown or interrupted usage retains the reservation. `RUN_TOKEN_BUDGET` defaults to 39,000, with one permitted revision. `EVIDENCE_CHARS`, `ANALYSIS_OUTPUT_TOKENS` and `REVIEW_OUTPUT_TOKENS` control evidence selection and completion allowances.
+
+For live acceptance, inspect the saved 9fin candidate and use **Retry evaluation only** after the new Worker version is active. Check the source links, recorded GLM usage and review result. A passing retry of the current candidate can publish it using deterministic scoring with zero additional search or analyst calls. An older candidate can receive a new review while the current publication stays in place. Use a separate saved-evidence analysis to measure the analyst-stage change.
+
+The compact path uses conventional query selection, financial extraction, catalogue lookup and weighted account/readiness scoring. Inspection reads persisted artifacts. Candidate/report and evidence fingerprints guard review replays. Per-source fingerprints identify individual additions or edits for future incremental analysis. Independent rubric dimensions and critical failures remain the commercial quality measures. The offline tests check that the authored candidate retains its evidenced workload, disqualifiers, priority linkage and citations. A model-generated quality delta still requires live grading.
