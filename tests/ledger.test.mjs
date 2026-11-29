@@ -40,3 +40,9 @@ test('a changed source can be identified without invalidating every source ident
   const after=await evidenceManifest(updated);
   assert.deepEqual(after.filter((s,i)=>s.hash!==before[i].hash).map(s=>s.id),['S2']);
 });
+test('hiring qualifications with a genuine quotation do not substantiate a deployment',()=>{
+  const quote='Experience with platform X is a preferred qualification.';
+  const issues=[];
+  assert.deepEqual(checkedClaims([{kind:'documented fact',claim:'The company uses platform X.',support:[{id:'S1',quote}]}],[{title:'Hiring',snippet:quote,url:'https://example.test/job'}],issues),[]);
+  assert.match(issues[0],/cannot establish deployment/);
+});

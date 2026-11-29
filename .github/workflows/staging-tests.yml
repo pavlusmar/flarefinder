@@ -18,9 +18,7 @@ jobs:
         with:
           node-version: '24'
       - name: Install development dependencies
-        run: |
-          npm install --legacy-peer-deps --no-audit --no-fund
-          npm install --legacy-peer-deps --no-save --package-lock=false --no-audit --no-fund esbuild
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
       - name: TypeScript validation
         run: npm run typecheck
       - name: Browser JavaScript syntax

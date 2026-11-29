@@ -211,12 +211,12 @@ test('V6 saved replay retains the published brief and checkpoints the failed eva
   assert.equal(passed.status,'complete');
   assert.equal(passed.quality.status,'passed');
   const pursuit=JSON.parse(passed.sources)[0].pursuit_score;
-  assert.equal(pursuit.model,'evidence-rules-v1');
+  assert.equal(pursuit.model,'evidence-rules-v2');
   assert.equal(pursuit.readiness.total,0);
   assert.deepEqual(passed.summary,run.versions[0].report.summary);
   assert.equal((await x.api(route,'POST')).status,202);
   const archived=await x.finish();
-  assert.equal(archived.stage,'Historical candidate reviewed');
+  assert.equal(archived.stage,passed.stage);
   assert.equal(archived.quality.run_id,passed.quality.run_id);
   assert.equal(archived.summary,passed.summary);
   x.db.prepare("UPDATE analysis_versions SET report=json_set(report,'$.summary','tampered') WHERE run_id=?").run(run.run_id);
@@ -249,7 +249,7 @@ test('9fin frozen evidence exercises the compact requests and documented GLM req
       assert.ok(payload.report.customer_perspective.priorities.some(p=>p.id===retained.priority_id));
       assert.match(retained.discovery_question,/decision/i);
       assert.equal(payload.report.claim_ledger[0].support[0].id,'S3');
-      assert.ok(payload.report.validation_issues.some(i=>i.includes('Cloudflare Access')));
+      assert.ok(payload.report.challenger_corrections.some(i=>i.includes('Cloudflare Access')));
       throw Object.assign(new Error('daily neuron quota'),{status:429});
     }
     assert.deepEqual(payload.sources.map(s=>s.id),fixed.sources.map(s=>s.id));
@@ -260,6 +260,8 @@ test('9fin frozen evidence exercises the compact requests and documented GLM req
   assert.equal(requests.length,2);
   assert.ok(requests[0].chars<18000 && requests[1].chars<24000);
   assert.equal(row.status,'failed'); assert.match(row.error,/quota/);
+  assert.ok(x.db.prepare('SELECT until_utc FROM inference_pause').get().until_utc);
+  assert.equal(x.db.prepare('SELECT count(*) n FROM evaluation_checkpoints').get().n,1);
   assert.equal(x.db.prepare('SELECT dossier FROM analysis_runs').get().dossier.includes(fixed.sources[0].snippet),true);
   console.log('Frozen 9fin request characters',JSON.stringify(requests));
 });
@@ -278,4 +280,58 @@ test('budget stops before dispatch and resumes from the saved stage',async()=>{
   await x.finish();
   assert.equal(x.analyses.length,1);
   assert.equal(x.db.prepare('SELECT count(*) n FROM analysis_runs').get().n,1);
+});
+
+test('lost broker send is repaired for an explicitly submitted run, and duplicate recovery is harmless',async()=>{
+  const x=setup(['broken'],{REASONING_PIPELINE:'v6',REVISION_LIMIT:'0'});
+  const send=x.env.RESEARCH_QUEUE.send;
+  x.env.RESEARCH_QUEUE.send=async()=>{throw Error('broker unavailable')};
+  await x.api('research/fixture/reanalyze','POST');
+  assert.equal(x.messages.length,0);
+  x.db.prepare("UPDATE research SET updated_at=datetime('now','-20 minutes')").run();
+  x.env.RESEARCH_QUEUE.send=send;
+  await worker.scheduled({},x.env);await worker.scheduled({},x.env);
+  await x.finish();
+  assert.equal(x.analyses.length,1);
+  assert.equal(x.db.prepare('SELECT count(*) n FROM analysis_versions').get().n,1);
+  const raw=x.db.prepare('SELECT * FROM analyst_checkpoints').get();
+  assert.equal(JSON.parse(raw.response).summary,'Draft 1 [S1]');
+  assert.equal(raw.evidence_hash.length,64);
+});
+test('read-only recovery retains legacy evidence, blocks an invalid retry and preserves the original version',async()=>{
+  const x=setup(['broken'],{REASONING_PIPELINE:'v6',REVISION_LIMIT:'0'});
+  await x.api('research/fixture/reanalyze','POST');await x.finish();
+  const row=x.db.prepare('SELECT * FROM analysis_versions').get(),r=JSON.parse(row.report);
+  r.hiring_signals=[{role:'Engineer',evidence:'S2'}];
+  r.customer_perspective.priorities[0].evidence='';
+  r.validation_issues=['Hiring signal 1 has no source identifier.','Priority 1 has no source identifier.'];
+  x.db.prepare("UPDATE analysis_versions SET report=?,usage='{}'").run(JSON.stringify(r));
+  const prefix='research/fixture/versions/'+row.run_id+'/1/';
+  const recovery=await (await x.api(prefix+'recovery')).json();
+  assert.equal(recovery.changes[0].after,'[S2]');
+  assert.deepEqual(recovery.remaining,['Priority 1 has no source identifier.']);
+  assert.equal((await x.api(prefix+'evaluate','POST')).status,409);
+  assert.equal(x.messages.length,0);
+  assert.equal(x.db.prepare('SELECT report FROM analysis_versions').get().report,JSON.stringify(r));
+});
+test('oversized Unicode reviewer request stops before the provider, preserving the candidate',async()=>{
+  const x=setup([],{REASONING_PIPELINE:'v6',REVISION_LIMIT:'0'});
+  const candidate=draft(1);candidate.summary='地'.repeat(18000)+' [S1]';
+  let calls=0;
+  x.env.AI.run=async()=>{calls++;return {response:JSON.stringify(candidate)}};
+  await x.api('research/fixture/reanalyze','POST');await x.finish();
+  assert.equal(calls,1);
+  const row=x.db.prepare('SELECT usage,evaluation FROM analysis_versions').get();
+  assert.equal(JSON.parse(row.usage).evaluator_failures[0].dispatched,false);
+  assert.match(JSON.parse(row.evaluation).error,/input-limit/);
+});
+test('maintenance cannot delete the 192 account territory or stored history',async()=>{
+  const x=setup(['broken'],{REASONING_PIPELINE:'v6'});
+  for(let i=1;i<192;i++) x.db.prepare('INSERT INTO companies(id,name) VALUES(?,?)').run('c'+i,'Company '+i);
+  await x.api('research/fixture/reanalyze','POST');await x.finish();
+  for(const route of ['sync-curated','cleanup-excluded']) assert.equal((await x.api(route,'POST',{confirm:true})).status,410);
+  assert.equal(x.db.prepare('SELECT count(*) n FROM companies').get().n,192);
+  assert.equal(x.db.prepare('SELECT count(*) n FROM analysis_versions').get().n,1);
+  const status=await (await x.api('research-status')).json();
+  assert.equal(status[0].sources,undefined);assert.equal(status[0].status,'failed');
 });

@@ -18,7 +18,7 @@ migrations_dir = "migrations"
 binding = "AI"
 
 [triggers]
-crons = [] # Disable scheduled runs during staging acceptance
+crons = ["*/5 * * * *"] # Redispatch only stalled, explicitly submitted recovery_v2 runs.
 
 [vars]
 SEARCH_PROVIDER = "tavily"

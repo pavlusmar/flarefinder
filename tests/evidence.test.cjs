@@ -213,7 +213,7 @@ test('search selection retains a specific 9fin AI engineering role among abundan
     return {ok:true,json:async()=>({results})};
   };
   const sources=await searchWeb({SEARCH_API_KEY:'mock'},mockCompany);
-  assert.equal(calls,13);
+  assert.equal(calls,10);
   assert.ok(sources.some(x=>x.title==='Senior AI Platform Engineer at 9fin'));
   assert.ok(sources.length<=30);
 });

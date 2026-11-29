@@ -1,5 +1,5 @@
 // Keep the original array position as the citation identity, including after ranking.
-type SourceText = {title:string; snippet:string; url:string};
+type SourceText = {date?:string;title:string; snippet:string; url:string};
 const terms = (text:string) => new Set(text.toLowerCase().match(/[a-z0-9-]{4,}/g) || []);
 const business = /revenu|pricing|customer|competi|strategy|expan|launch|product|cost|own|decision|contract|margin|plan|hir|deploy|instead|already|however|limit/i;
 
@@ -28,9 +28,9 @@ export function evidenceLedger(sources:SourceText[], budget:number, claims?:unkn
     const ranked=passages.map((quote,position)=>({quote:quote.trim(),position,
       score:[...terms(quote)].filter(t=>keywords.has(t)).length*4+Number(business.test(quote))}))
       .filter(p=>p.quote).sort((a,b)=>b.score-a.score||a.position-b.position);
-    return {id,title:source.title.slice(0,180),url:source.url,ranked};
+    return {id,date:source.date,title:source.title.slice(0,180),url:source.url,ranked};
   }).sort((a,b)=>Number(byId.has(b.id))-Number(byId.has(a.id)));
-  const result=ranked.map(({id,title,url})=>({id,title,origin:new URL(url).hostname,excerpts:[] as string[]}));
+  const result=ranked.map(({id,date,title,url})=>({id,title,...(date?{date}:{}),origin:new URL(url).hostname,excerpts:[] as string[]}));
   let remaining=budget-JSON.stringify(result).length;
   if(remaining<0) throw new Error("Evidence index exceeds the configured context budget.");
   for(let i=0;i<ranked.length && remaining>0;i++){
@@ -66,6 +66,10 @@ export function checkedClaims(value:unknown,sources:SourceText[],issues:string[]
       s.quote.trim().length>=8 && sources[Number(s.id.slice(1))-1]?.snippet.includes(s.quote));
     if(!valid || (!support.length && row.kind!=="unknown")) {
       issues.push("Claim lacks a matching source excerpt: "+row.claim.slice(0,120));return [];
+    }
+    if(row.kind==="documented fact" && /\b(?:uses|runs|deployed|operates)\b/i.test(row.claim) &&
+      support.every((s:{quote:string})=>/experience (?:with|of)|familiarity with|required skills|nice.to.have|preferred qualification/i.test(s.quote))) {
+      issues.push("Hiring qualifications cannot establish deployment: "+row.claim.slice(0,120));return [];
     }
     return [{kind:row.kind,claim:row.claim,support:support.map((s:{id:string;quote:string})=>({id:s.id,quote:s.quote}))}];
   });

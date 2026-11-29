@@ -74,11 +74,12 @@ export async function evaluateReport(input: EvaluationInput): Promise<Evaluation
   if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
     return unavailable(evaluatorModel, "Invalid quality threshold.", input.validationIssues);
   }
+  if(input.validationIssues?.length) return unavailable(evaluatorModel,"Candidate requires local validation repair.",input.validationIssues);
   let raw: string;
   try {
     raw = await invoke(evaluatorModel, instructions, JSON.stringify(evidence));
   } catch (err) {
-    const category=err instanceof Error && /^inference-(budget|quota|token-limit|request-schema|rate-limit|upstream|provider-error)$/.test(err.message) ? " ("+err.message.slice(10)+")" : "";
+    const category=err instanceof Error && /^inference-(budget|quota|input-limit|output-truncated|missing-content|token-limit|request-schema|rate-limit|upstream|provider-error)$/.test(err.message) ? " ("+err.message.slice(10)+")" : "";
     return unavailable(evaluatorModel, "Evaluator request failed"+category+".", input.validationIssues);
   }
   try {
@@ -104,8 +105,8 @@ export async function evaluateReport(input: EvaluationInput): Promise<Evaluation
     const remainingConcerns = [...new Set([...criticalFailures, ...categories.flatMap(key => findings[key] ?? [])])];
     if (!passed && !remainingConcerns.length) remainingConcerns.push("The score falls below threshold; review the lowest-scoring dimensions.");
     return {status:"evaluated", model:evaluatorModel, score, dimensions, passed, criticalFailures, findings, remainingConcerns};
-  } catch {
-    return unavailable(evaluatorModel, "Evaluator returned incomplete or invalid rubric JSON.", input.validationIssues);
+  } catch(err) {
+    return unavailable(evaluatorModel, err instanceof SyntaxError ? "Evaluator response contains malformed JSON." : "Evaluator JSON does not satisfy the rubric schema.", input.validationIssues);
   }
 }
 

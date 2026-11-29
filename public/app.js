@@ -815,9 +815,16 @@ async function detail(id, silent = false) {
             const tokens=key=>calls.some(call=>Number.isFinite(call[key]))?calls.reduce((n,call)=>n+(call[key]||0),0).toLocaleString():"Unavailable";
             return `<details><summary>Candidate ${esc(v.version)} · Analysis saved · ${esc(label)} · ${published?"Published":"Unpublished"}</summary>
               <p>Reported synthesis and review tokens · Input ${tokens("input_tokens")} · Output ${tokens("output_tokens")}</p>
-              ${!v.evaluation?.passed && ["Final report","Failed"].includes(run.stage) && !["queued","running"].includes(c.status)?`<button data-review="${esc(run.run_id)}" data-version="${esc(v.version)}">Retry evaluation only</button>`:""}
+              ${!v.report?.validation_issues?.length && !v.evaluation?.passed && ["Final report","Failed"].includes(run.stage) && !["queued","running"].includes(c.status)?`<button data-review="${esc(run.run_id)}" data-version="${esc(v.version)}">Retry evaluation only</button>`:""}
+              ${v.report?.validation_issues?.length?`<button data-recovery="${esc(run.run_id)}" data-version="${esc(v.version)}">Inspect citation recovery</button><pre></pre>`:""}
               <pre style="white-space:pre-wrap">${esc(JSON.stringify({report:v.report,evaluation:v.evaluation,inference:v.usage},null,2))}</pre></details>`;
           }).join("")}</details>`).join("") || "No saved analysis versions.";
+        for(const button of output.querySelectorAll("[data-recovery]")) button.onclick=async()=>{
+          try {
+            const data=await api("/api/research/"+encodeURIComponent(id)+"/versions/"+encodeURIComponent(button.dataset.recovery)+"/"+button.dataset.version+"/recovery");
+            button.nextElementSibling.textContent=JSON.stringify(data,null,2);
+          } catch(err) {notice(err.message);}
+        };
         for(const button of output.querySelectorAll("[data-review],[data-resume]")) button.onclick=async()=>{
           button.disabled=true;
           try {
@@ -848,15 +855,19 @@ async function refreshStatus() {
   refreshBusy = true;
 
   try {
+    const updates=await api("/api/research-status");
+    const prior=new Map(companies.map(c=>[c.id,c]));
+    const changed=updates.filter(r=>{
+      const c=prior.get(r.company_id);
+      return !c || c.status!==r.status || c.stage!==r.stage || c.analyzed_at!==r.analyzed_at || c.error!==r.error;
+    });
+    if(!changed.length) return;
     await load();
-
-    if (
-      currentCompanyId &&
-      !$("overlay").classList.contains("hidden")
-    ) {
-      const latest = companies.find(company => company.id === currentCompanyId);
-      const stage = $("processingStage");
-      if (stage && latest?.stage) stage.textContent = "Processing stage · " + latest.stage;
+    const id=currentCompanyId;
+    if(id && !$("overlay").classList.contains("hidden") && changed.some(r=>r.company_id===id)) {
+      const historyOpen=!!$("versionOutput")?.children.length;
+      await detail(id,true);
+      if(historyOpen && currentCompanyId===id) $("versionHistory")?.click();
     }
   } finally {
     refreshBusy = false;
@@ -1060,38 +1071,6 @@ $("batchBtn").onclick = async () => {
     button.disabled = false;
     updateSelectionLabel();
   }
-};
-
-$("syncCuratedBtn").onclick = async () => {
-  try {
-    const response = await fetch("/crunchbase-companies.csv", {cache:"no-store"});
-    if (!response.ok) throw Error("Curated shortlist CSV unavailable");
-    const raw = await response.text();
-    const parsed = parseCsv(raw);
-    if (parsed.length !== 106) throw Error("Expected exactly 106 curated companies; found "+parsed.length);
-    // Ensure every canonical account is present before attempting removal.
-    await importData(raw);
-    const preview = await api("/api/sync-curated", {method:"POST",body:JSON.stringify({confirm:false})});
-    if (preview.missing) throw Error(preview.missing+" curated accounts are missing; no deletions made.");
-    if (!preview.remove) { notice("Already synchronized: 106 companies."); await load(); return; }
-    if (!confirm("Remove "+preview.remove+" companies outside the 106-company shortlist, including their saved research? This cannot be undone. Retained research will be preserved.")) return;
-    const result = await api("/api/sync-curated", {method:"POST",body:JSON.stringify({confirm:true,expected_ids:preview.ids})});
-    selectedCompanies.clear();
-    notice("Synchronization complete: removed "+result.deleted+" companies; "+result.remaining+" remain.");
-    await load();
-  } catch(e) { notice("Synchronization failed: "+e.message); }
-};
-
-$("cleanupExcludedBtn").onclick = async () => {
-  try {
-    const preview = await api("/api/cleanup-excluded", {method:"POST",body:JSON.stringify({confirm:false})});
-    if (!preview.count) { notice("No excluded accounts found in D1."); return; }
-    if (!confirm("Remove " + preview.count + " excluded companies and their saved research from FlareFinder? Active jobs will be skipped. This cannot be undone.")) return;
-    const result = await api("/api/cleanup-excluded", {method:"POST",body:JSON.stringify({confirm:true})});
-    selectedCompanies.clear();
-    notice("Removed " + result.deleted + " excluded companies. Skipped " + result.skipped + " active research jobs.");
-    await load();
-  } catch (e) { notice(e.message); }
 };
 
 $("clearQueueBtn").onclick = async () => {

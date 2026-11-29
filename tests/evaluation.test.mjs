@@ -20,7 +20,9 @@ test('quality threshold, critical errors and unresolved integrity issues govern 
   const dims={...max,strategy:5};
   assert.equal((await review(output(dims))).passed,true);
   assert.equal((await review(output(dims),{threshold:86})).passed,false);
-  for(const x of [await review(output(max,['Invented stakeholder'])),await review(output(),{validationIssues:['Nonexistent S99']})]) {
+  const blocked=await review(output(),{validationIssues:['Nonexistent S99'],invoke:()=>assert.fail('invalid candidate dispatched')});
+  assert.equal(blocked.score,null);assert.equal(blocked.passed,false);
+  for(const x of [await review(output(max,['Invented stakeholder']))]) {
     assert.equal(x.score,100); assert.equal(x.passed,false); assert.equal(needsRevision(x,0),true);
   }
 });
@@ -54,4 +56,9 @@ test('a failed evaluator preserves known integrity defects and cannot promote a 
   assert.equal(broken.evaluation.status,'unavailable');
   assert.deepEqual(broken.evaluation.criticalFailures,['Unknown source S99']);
   assert.equal(selectBestVersion([broken,clean]),clean);
+});
+test('reviewer reports syntax and rubric errors separately',async()=>{
+  const syntax=await review('not JSON'), schema=await review('{}');
+  assert.match(syntax.error,/malformed JSON/);
+  assert.match(schema.error,/rubric schema/);
 });

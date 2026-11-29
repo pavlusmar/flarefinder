@@ -19,3 +19,9 @@ test('theme variants agree and collection dates never establish posting dates',(
   assert.equal(verifiedPostingDate("2026‑11‑26","[S1]",[source("Collected 2026-11-26")]),"");
   assert.equal(verifiedPostingDate("2026‑11‑26","[S1]",[source("Posted on 2026-11-26")]),"2026-11-26");
 });
+test('generic title on first-party financial statements retains provenance',()=>{
+  const company={name:'Example',website:'https://example.test'};
+  const s={title:'Annual report',snippet:'In 2025 revenue was GBP 20 million.',url:'https://example.test/accounts'};
+  assert.equal(commercialFacts(company,[s]).revenue[0].ref,'[S1]');
+  assert.deepEqual(commercialFacts(company,[{...s,url:'https://other.test/accounts'}]).revenue,[]);
+});

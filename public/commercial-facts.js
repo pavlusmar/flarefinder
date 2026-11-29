@@ -4,7 +4,10 @@ export function commercialFacts(company, sources) {
   const facts = {headcount:[], funding:[], revenue:[]};
   const name = String(company.name || "").trim().toLowerCase();
   for (const [i, source] of sources.entries()) {
-    if (!name || !String(source.title).toLowerCase().includes(name)) continue;
+    const host=url=>{try{return new URL(url).hostname.replace(/^www\./,"");}catch{return "";}};
+    const official=host(company.website);
+    if (!name || !(String(source.title).toLowerCase().includes(name) ||
+      (official && host(source.url)===official && /annual report|financial statements|company accounts/i.test(source.title)))) continue;
     const ref = "[S"+(i+1)+"]";
     const add = (kind, value, quote) => {
       if (!facts[kind].some(x => x.ref === ref && x.value === value))
