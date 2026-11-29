@@ -494,7 +494,7 @@ async function detail(id, silent = false) {
       </details>` : ""}
       <section class="brief-signal">
         <h3>Top 5 Buyer Signals · Manual qualification</h3>
-        <p class="meta">Screen the latest saved evidence, including unpublished research. No new searches or model calls. These are candidate signals, not confirmed buying intent.</p>
+        <p class="meta">Screen the latest saved evidence, including unpublished research. One focused model call, no new searches. These are candidate signals, not confirmed buying intent.</p>
         <button type="button" id="buyerSignals">Run buyer signals</button>
         <div id="buyerSignalsOutput" aria-live="polite"></div>
       </section>
@@ -667,9 +667,9 @@ async function detail(id, silent = false) {
       const out=$("buyerSignalsOutput"), button=$("buyerSignals");
       button.disabled=true;out.textContent="Screening saved evidence…";
       try{
-        const data=await api("/api/research/"+encodeURIComponent(id)+"/buyer-signals");
+        const data=await api("/api/research/"+encodeURIComponent(id)+"/buyer-signals",{method:"POST"});
         out.innerHTML='<p class="meta">Evidence snapshot: '+esc(data.researched_at||"Unknown")+' · '+esc(data.source_count)+' sources · '+esc(data.method)+'</p>'+
-          (data.signals||[]).map((signal,i)=>'<div class="brief-signal"><strong>'+ (i+1)+'. '+esc(signal.type)+'</strong><p><a href="'+esc(signal.url)+'" target="_blank" rel="noopener noreferrer">'+esc(signal.title||signal.url)+'</a> · '+esc(signal.date||"Date not verified")+'</p><p>'+esc(signal.excerpt)+'</p><p class="meta">Discovery question: '+esc(signal.question)+'</p></div>').join("")+
+          (data.signals||[]).map((signal,i)=>'<div class="brief-signal"><strong>'+ (i+1)+'. '+esc(signal.type)+'</strong><p><strong>'+esc(signal.development)+'</strong></p><p><a href="'+esc(signal.url)+'" target="_blank" rel="noopener noreferrer">'+esc(signal.title||signal.url)+'</a> · '+esc(signal.date||"Date not verified")+'</p><p>'+esc(signal.excerpt)+'</p><p class="meta">Discovery question: '+esc(signal.question)+'</p></div>').join("")+
           (!(data.signals||[]).length?'<p>No matching excerpts in saved evidence. This does not establish absence of buying signals.</p>':'');
       }catch(e){out.textContent="Unable to load signals: "+e.message;}finally{button.disabled=false;}
     };
