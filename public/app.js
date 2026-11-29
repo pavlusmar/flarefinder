@@ -718,7 +718,7 @@ async function detail(id, silent = false) {
         models.innerHTML='<option value="">Configured default</option>'+data.models.map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join("");
         const snapshots=data.runs.filter(r=>r.has_dossier);
         dossiers.innerHTML='<option value="">Latest saved evidence</option>'+snapshots.map(r=>'<option value="'+esc(r.run_id)+'">'+esc(r.analyzed_at||r.created_at)+' · '+esc(r.analyst_model)+'</option>').join("");
-        output.innerHTML='<p>Choose the same evidence snapshot for each comparison. No new searches.</p>'+data.runs.map(r=>'<details><summary>'+esc(r.analyst_model)+' · '+esc(r.stage)+' · Quality '+esc(r.quality?.score??"unscored")+'</summary><p>Snapshot '+esc(r.dossier_run_id)+' · References '+(r.use_references?"on":"off")+'</p><pre style="white-space:pre-wrap">'+esc(JSON.stringify({method:r.method,evaluator:r.evaluator_model,stages:r.usage?.reasoning_usage,versions:r.version_usage,findings:r.usage?.reasoning_ledgers},null,2))+'</pre></details>').join("");
+        output.innerHTML='<p>Choose the same evidence snapshot for each comparison. No new searches.</p>'+data.runs.map(r=>'<details><summary>'+esc(r.analyst_model)+' · '+esc(r.stage)+' · Quality '+esc(r.quality?.score??"unscored")+'</summary><p>Snapshot '+esc(r.dossier_run_id)+' · References '+(r.use_references?"on":"off")+'</p><pre style="white-space:pre-wrap">'+esc(JSON.stringify({method:r.method,evaluator:r.evaluator_model,stages:r.usage?.reasoning_usage,versions:r.version_usage,findings:r.usage?.reasoning_ledgers,perspectives:r.usage?.perspective_notes},null,2))+'</pre></details>').join("");
       } catch(e) { output.textContent=e.message; }
     };
     if (button && !button.disabled) {
@@ -808,6 +808,7 @@ async function detail(id, silent = false) {
         output.innerHTML = data.runs.map((run,i) => `<details ${i===0?"open":""}><summary>${esc(run.created_at)} · ${esc(run.stage)}</summary>
           ${i===0 && run.stage==="Failed" && ["quota","budget"].includes(run.usage?.stopped?.reason)?`<button data-resume="${esc(run.run_id)}">Resume saved checkpoint</button>`:""}
           ${run.usage?.calls?.length ? '<p>Run tokens reported by provider · '+["input_tokens","output_tokens"].map(k=>k.replace("_tokens","")+" "+run.usage.calls.reduce((n,c)=>n+(c[k]??0),0).toLocaleString()).join(" · ")+" · Calls missing usage: "+run.usage.calls.filter(c=>c.input_tokens==null||c.output_tokens==null).length+"</p>" : ""}
+          ${Object.keys(run.usage?.perspective_notes||{}).length ? `<details open><summary>Saved commercial reasoning — no inference required</summary>${Object.entries(run.usage.perspective_notes).map(([stage,note])=>`<h4>${esc(stage)}</h4><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(note)}</pre>`).join("")}</details>` : ""}
           ${run.versions.map(v => {
             const published=run.stage==="Final report" && run.quality?.selected_version===v.version;
             const label=v.evaluation?.passed?"Passed":v.evaluation?.status==="evaluated"?"Below quality threshold":v.evaluation?.error||"Pending review";
