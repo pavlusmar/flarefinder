@@ -1629,7 +1629,7 @@ async function researchStep(env:Env, body:ResearchMessage, attempts:number) {
                 .bind(evaluation.passed?"Reviewed":"Failed",JSON.stringify(quality),new Date().toISOString(),run,lease)]);
             return;
           }
-          if(conf.commercial_v6 && !(conf.perspective_v1 && selected.usage.perspective_review===true && evaluation.status==="evaluated") && (!latest.evaluation.passed || !evaluation.passed)) {
+          if(conf.commercial_v6 && !(conf.perspective_v1 && (selected as Candidate).usage.perspective_review===true && evaluation.status==="evaluated") && (!latest.evaluation.passed || !evaluation.passed)) {
             const failure=latest.evaluation;
             const reason=failure.error || failure.remainingConcerns[0] || "Quality threshold not met.";
             await env.DB.batch([
