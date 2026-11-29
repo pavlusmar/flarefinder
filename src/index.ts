@@ -1864,6 +1864,38 @@ async function route(
     const queued=await queueResearch(env,id,{saved:true,dossierRun:dossierRun as string|undefined,analyst:model as string|undefined,references:payload.use_references!==false});
     return json({ok:true,status:queued?"queued":"already_queued"},202);
   }
+  // Read-only signal discovery from saved evidence, including unpublished runs.
+  const buyerSignals=path.match(/^\/api\/research\/([^/]+)\/buyer-signals$/);
+  if(buyerSignals && request.method==="GET"){
+    const id=decodeURIComponent(buyerSignals[1]);
+    const company=await env.DB.prepare("SELECT name FROM companies WHERE id=?").bind(id).first<{name:string}>();
+    if(!company) return error("Company not found.",404);
+    const saved=await env.DB.prepare("SELECT dossier AS sources,researched_at FROM analysis_runs WHERE company_id=? AND dossier IS NOT NULL ORDER BY created_at DESC,rowid DESC LIMIT 1").bind(id).first<{sources:string;researched_at:string|null}>();
+    const fallback=saved||await env.DB.prepare("SELECT sources,researched_at FROM research WHERE company_id=?").bind(id).first<{sources:string;researched_at:string|null}>();
+    const sources=cleanSources(JSON.parse(fallback?.sources||"[]"));
+    const categories=[
+      {type:"Engineering investment",pattern:/\b(build.versus.buy|build.or.buy|architectural migration|platform engineer|staff software engineer|infrastructure engineer|engineering hiring|technology evaluation|reusable platform)\b/i,question:"What engineering decision is open, and who owns it?"},
+      {type:"Product development",pattern:/\b(launch(?:ed|ing|es)?|introduc(?:ed|ing|es)|new product|general availability|public beta|product roadmap)\b/i,question:"What must change technically to deliver this product at scale?"},
+      {type:"Expansion or integration",pattern:/\b(acqui(?:red|sition)|expand(?:ing|ed|s|sion)?|new market|international expansion|integration|partnership)\b/i,question:"What new requirements does this development create?"},
+      {type:"Commercial momentum",pattern:/\b(raised|funding round|series [a-e]|revenue growth|new customers|annual recurring revenue)\b/i,question:"Which initiatives will receive investment, and when?"}
+    ];
+    const name=company.name.toLowerCase().trim();
+    const matches=sources.flatMap((source,i)=>{
+      if(!/^https?:\/\//i.test(source.url||"")) return [];
+      const raw=String(source.snippet||"").replace(/\s+/g," ").trim();
+      if(!raw||!name||!(source.title+" "+raw).toLowerCase().includes(name)) return [];
+      const sentences=raw.split(/(?<=[.!?])\s+/);
+      return categories.flatMap((category,rank)=>{
+        const excerpt=sentences.find(t=>category.pattern.test(t)&&t.toLowerCase().includes(name));
+        if(!excerpt) return [];
+        return [{type:category.type,question:category.question,excerpt:excerpt.slice(0,850),title:source.title,url:source.url,date:source.date||null,source_id:"S"+(i+1),rank}];
+      });
+    });
+    matches.sort((a,b)=>a.rank-b.rank||(Date.parse(b.date||"")||0)-(Date.parse(a.date||"")||0));
+    const seen=new Set<string>(), excerpts=new Set<string>();
+    const signals=matches.filter(m=>{const key=m.excerpt.toLowerCase();if(seen.has(m.url)||excerpts.has(key))return false;seen.add(m.url);excerpts.add(key);return true;}).slice(0,5);
+    return json({signals,source_count:sources.length,researched_at:fallback?.researched_at||null,method:"Keyword-screened saved excerpts; verify company attribution and context. Not confirmed buying intent."});
+  }
   // Read-only benchmark metadata; pin the same dossier_run_id for each comparison.
   const benchmark=path.match(/^\/api\/research\/([^/]+)\/benchmark$/);
   if(benchmark && request.method==="GET"){
