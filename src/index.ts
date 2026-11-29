@@ -23,7 +23,7 @@ function failureKind(error:unknown) {
   return "provider-error";
 }
 
-type ResearchMessage = { id: string; run?: string; step?: number };
+type ResearchMessage = { id: string; run?: string; step?: number; buyerSignals?: boolean };
 const DEFAULT_ANALYST = "@cf/openai/gpt-oss-120b";
 
 interface Env {
