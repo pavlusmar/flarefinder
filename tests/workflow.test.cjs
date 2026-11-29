@@ -335,3 +335,25 @@ test('maintenance cannot delete the 192 account territory or stored history',asy
   const status=await (await x.api('research-status')).json();
   assert.equal(status[0].sources,undefined);assert.equal(status[0].status,'failed');
 });
+
+test('buyer signals: queued extraction persists five distinct developments and ranks observed fit without changing research',async()=>{
+ const x=setup([]);
+ const fixtures=[
+ ['Product platform','platform',3,'Fixture launched a self-service developer API for external builders.'],
+ ['Real-time delivery','realtime',2,'Fixture is implementing interactive voice delivery for customer applications.'],
+ ['Enterprise expansion','enterprise',2,'Fixture is building enterprise deployment controls for its customers.'],
+ ['Agent orchestration','agents',2,'Fixture is implementing shared agent execution and orchestration.'],
+ ['Distributed infrastructure','distributed',1,'Fixture plans to expand regional infrastructure for international customers.']
+ ];
+ const sources=fixtures.map((f,i)=>({url:'https://example.test/signal'+i,title:f[0],snippet:f[3]}));
+ x.db.prepare('UPDATE research SET sources=? WHERE company_id=?').run(JSON.stringify(sources),'fixture');
+ let calls=0;
+ x.env.AI.run=async(model,input)=>{calls++;assert.equal(JSON.parse(input.messages[1].content).sources.length,5);return {response:JSON.stringify({signals:fixtures.map((f,i)=>({source_id:'S'+(i+1),type:f[0],criterion:f[1],maturity:f[2],development:f[3],excerpt:f[3],question:'Which implementation decision remains open?'}))}),usage:{prompt_tokens:100,completion_tokens:100}}};
+ const route='research/fixture/buyer-signals';
+ assert.equal((await x.api(route,'POST')).status,202);
+ assert.equal((await x.api(route)).status,200);
+ const msg=x.messages.shift();await x.deliver(msg);await x.deliver(msg);
+ const result=await (await x.api(route)).json();
+ assert.equal(result.status,'complete');assert.equal(result.signals.length,5);assert.equal(result.fit_score,10);assert.equal(result.criteria.length,6);assert.equal(result.criteria.find(c=>c.key==='data').score,0);assert.equal(calls,1);
+ assert.equal(x.db.prepare('SELECT summary FROM research').get().summary,'Prior report');
+});
