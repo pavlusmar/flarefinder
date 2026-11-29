@@ -672,8 +672,9 @@ async function detail(id, silent = false) {
           if(!out.isConnected)return;
           button.disabled=["queued","running"].includes(data.status);
           if(button.disabled){out.textContent="Buyer signals "+data.status+" — you can leave this page.";setTimeout(load,3000);return;}
-          if(data.status==="idle")return;
+          if(data.status==="idle"){out.textContent="No buyer signal analysis has been run yet. Click Run buyer signals.";return;}
           if(data.status==="failed"){out.textContent="Signal extraction failed: "+(data.error||"Unknown error");return;}
+          if(data.status!=="complete"||!Array.isArray(data.signals)||!Number.isFinite(data.source_count)){out.textContent="Unexpected buyer signal response. Refresh after staging deployment; no completed analysis was returned.";return;}
         out.innerHTML='<p class="meta">Evidence snapshot: '+esc(data.researched_at||"Unknown")+' · '+esc(data.source_count)+' sources · '+esc(data.method)+'</p>'+
           (Array.isArray(data.criteria)?'<p><strong>Observed strategic fit: '+esc(data.fit_score)+' / 18</strong> — based on surfaced signals, not buying intent or territory rank.</p><p class="meta">'+data.criteria.map(x=>esc(({platform:"Product → platform",realtime:"Real-time AI",data:"Data-intensive AI",enterprise:"Enterprise AI",agents:"Agent orchestration",distributed:"Distributed infrastructure"})[x.key]||x.key)+': '+esc(x.score)+'/3').join(' · ')+'</p>':'')+
           (data.signals||[]).map((signal,i)=>'<div class="brief-signal"><strong>'+ (i+1)+'. '+esc(signal.type)+'</strong><p><strong>'+esc(signal.development)+'</strong></p><p><a href="'+esc(signal.url)+'" target="_blank" rel="noopener noreferrer">'+esc(signal.title||signal.url)+'</a> · '+esc(signal.date||"Date not verified")+'</p><p>'+esc(signal.excerpt)+'</p><p class="meta">Potential buying window: '+esc(signal.question)+'</p></div>').join("")+
