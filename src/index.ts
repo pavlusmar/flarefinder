@@ -1,3 +1,4 @@
+import { signalEvidenceValid } from "./analysis/signal-validation";
 import { checkedClaims, evidenceLedger, evidenceManifest, fingerprint } from "./analysis/ledger";
 import { commercialFacts } from "../public/commercial-facts.js";
 import { capabilityProfiles } from "./analysis/capabilities";
@@ -2073,7 +2074,7 @@ async function extractBuyerSignals(env:Env,id:string):Promise<Response>{
       const signals=rows(parsed.signals).flatMap(item=>{
         const index=Number(str(item.source_id).match(/^S(\d+)$/)?.[1])-1;
         const source=sources[index], excerpt=str(item.excerpt).replace(/\s+/g," ").trim();
-        if(!source||!/^https?:\/\//i.test(source.url||"")||excerpt.length<20||!String(source.snippet).replace(/\s+/g," ").includes(excerpt)||seen.has(source.url)||!str(item.development))return [];
+        if(!source||!/^https?:\/\//i.test(source.url||"")||!signalEvidenceValid(str(item.development),excerpt,source.snippet)||seen.has(source.url)||!str(item.development))return [];
         seen.add(source.url);
         return [{type:str(item.type),development:str(item.development),question:str(item.question),excerpt,title:source.title,url:source.url,date:source.date||null,source_id:"S"+(index+1)}];
       }).slice(0,5);
