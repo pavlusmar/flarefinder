@@ -663,16 +663,26 @@ async function detail(id, silent = false) {
       </div>
     `;
 
-    $("buyerSignals").onclick=async()=>{
-      const out=$("buyerSignalsOutput"), button=$("buyerSignals");
-      button.disabled=true;out.textContent="Screening saved evidence…";
-      try{
-        const data=await api("/api/research/"+encodeURIComponent(id)+"/buyer-signals",{method:"POST"});
+    {
+      const out=$("buyerSignalsOutput"),button=$("buyerSignals"),url="/api/research/"+encodeURIComponent(id)+"/buyer-signals";
+      const load=async()=>{
+        if(!out.isConnected)return;
+        try{
+          const data=await api(url);
+          if(!out.isConnected)return;
+          button.disabled=["queued","running"].includes(data.status);
+          if(button.disabled){out.textContent="Buyer signals "+data.status+" — you can leave this page.";setTimeout(load,3000);return;}
+          if(data.status==="idle")return;
+          if(data.status==="failed"){out.textContent="Signal extraction failed: "+(data.error||"Unknown error");return;}
         out.innerHTML='<p class="meta">Evidence snapshot: '+esc(data.researched_at||"Unknown")+' · '+esc(data.source_count)+' sources · '+esc(data.method)+'</p>'+
-          (data.signals||[]).map((signal,i)=>'<div class="brief-signal"><strong>'+ (i+1)+'. '+esc(signal.type)+'</strong><p><strong>'+esc(signal.development)+'</strong></p><p><a href="'+esc(signal.url)+'" target="_blank" rel="noopener noreferrer">'+esc(signal.title||signal.url)+'</a> · '+esc(signal.date||"Date not verified")+'</p><p>'+esc(signal.excerpt)+'</p><p class="meta">Discovery question: '+esc(signal.question)+'</p></div>').join("")+
+          (data.signals||[]).map((signal,i)=>'<div class="brief-signal"><strong>'+ (i+1)+'. '+esc(signal.type)+'</strong><p><strong>'+esc(signal.development)+'</strong></p><p><a href="'+esc(signal.url)+'" target="_blank" rel="noopener noreferrer">'+esc(signal.title||signal.url)+'</a> · '+esc(signal.date||"Date not verified")+'</p><p>'+esc(signal.excerpt)+'</p><p class="meta">Potential buying window: '+esc(signal.question)+'</p></div>').join("")+
           (!(data.signals||[]).length?'<p>No matching excerpts in saved evidence. This does not establish absence of buying signals.</p>':'');
-      }catch(e){out.textContent="Unable to load signals: "+e.message;}finally{button.disabled=false;}
-    };
+
+        }catch(e){out.textContent="Unable to load signals: "+e.message;button.disabled=false;}
+      };
+      button.onclick=async()=>{button.disabled=true;out.textContent="Submitting signal extraction…";try{await api(url,{method:"POST"});await load();}catch(e){out.textContent=e.message;button.disabled=false;}};
+      void load();
+    }
     wireTas();
     const reportRoot = $("detailContent");
     const exportFeedback = message => { const el = $("exportFeedback"); if (el) el.textContent = message; };
