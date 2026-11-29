@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+const {outputFiles}=await build({entryPoints:['src/analysis/signal-validation.ts'],bundle:true,write:false,format:'esm',platform:'node'});
+const {signalEvidenceValid:v}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
+const hiring='Experience scaling engineering organisations from 20 to 200+ engineers';
+const reuse='Turn customer-specific deployments into reusable tools and platform capabilities.';
+test('rejects candidate experience as actual company growth',()=>assert.equal(v('PolyAI is scaling from 20 to 200+ engineers',hiring,hiring),false));
+test('rejects unsupported funding figures',()=>assert.equal(v('Raised $86M at $750M valuation',reuse,reuse),false));
+test('accepts grounded reusable engineering work',()=>assert.equal(v('Engineering role focuses on reusable platform capabilities',reuse,reuse),true));
+test('rejects invented quotations',()=>assert.equal(v('Platform expansion',reuse,'Different source text'),false));
+test('rejects missing development',()=>assert.equal(v('',reuse,reuse),false));
