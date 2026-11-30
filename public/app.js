@@ -3,6 +3,7 @@ import {commercialFacts, themeKey, verifiedPostingDate} from "./commercial-facts
 const $ = id => document.getElementById(id);
 
 let companies = [];
+let territory = new Map();
 let token = sessionStorage.getItem("flarefinder-admin") || "";
 let currentCompanyId = null;
 let detailRequestId = 0;
@@ -79,7 +80,9 @@ async function api(path, opts = {}) {
 
 async function load() {
   try {
-    companies = await api("/api/companies");
+    const [stored, cohorts] = await Promise.all([api("/api/companies"), api("/api/territory")]);
+    companies = stored;
+    territory = new Map(cohorts.accounts.map(c => [c.id,c]));
     render();
   } catch (e) {
     notice(e.message);
@@ -132,8 +135,16 @@ function priorityFor(c) {
     "No sufficiently sourced workload trigger; validate fit";
   return {score,baseScore,tas,tasScore,tasWeight,tier,potentialTier,engagement,reason,quality,pillar:leading?.pillar || "Unverified",ai:signal?.theme || "Not established"};
 }
+function inTerritory(c) {
+  const choice = $("cohortFilter")?.value || "active";
+  const label = territory.get(c.id);
+  if (choice === "all") return true;
+  if (choice === "legacy") return !label?.active;
+  if (choice === "active") return !!label?.active;
+  return !!label?.active && label.account_segment === choice;
+}
 function rankedTerritory() {
-  const result = companies.map(c => ({...c, priority:priorityFor(c)}));
+  const result = companies.filter(inTerritory).map(c => ({...c, priority:priorityFor(c)}));
   result.sort((a,b) => (b.priority.score ?? -1)-(a.priority.score ?? -1) || a.name.localeCompare(b.name));
   let rank=0;
   for (const c of result) if(c.priority.score !== null) c.rank=++rank;
@@ -168,15 +179,15 @@ function render() {
     (!status || (c.status || "pending") === status) &&
     (!tier || c.priority.tier.startsWith(tier))
   );
-  $("total").textContent = companies.length;
-  $("done").textContent = companies.filter(c => c.status === "complete").length;
-  $("native").textContent = companies.filter(c => c.digital_native === "yes").length;
-  $("pending").textContent = companies.filter(c => c.status !== "complete").length;
+  $("total").textContent = ranked.length;
+  $("done").textContent = ranked.filter(c => c.status === "complete").length;
+  $("native").textContent = ranked.filter(c => c.digital_native === "yes").length;
+  $("pending").textContent = ranked.filter(c => c.status !== "complete").length;
   $("rows").innerHTML = items.length ? items.map(c => `
     <tr>
       <td><input type="checkbox" class="select-company" data-select-id="${esc(c.id)}" ${selectedCompanies.has(c.id) ? "checked" : ""} ${c.status === "running" ? "disabled" : ""} aria-label="Select ${esc(c.name)}"></td>
       <td class="score">${c.rank ?? "—"}</td>
-      <td><div class="company-name">${esc(c.name)}</div><div class="description">${esc(c.sector || c.description || "No description")}</div></td>
+      <td><div class="company-name">${esc(c.name)}</div><div class="meta">${esc(territory.get(c.id)?.account_segment || "Outside selected cohort")} · ${esc(territory.get(c.id)?.source || "Imported account")}</div><div class="description">${esc(c.sector || c.description || "No description")}</div></td>
       <td><strong>${esc(c.priority.tier)}</strong><div class="description" title="${esc(c.priority.reason)}">${esc(c.priority.reason)}</div><div class="meta">${esc(c.priority.quality)}</div></td>
       <td class="score" title="${esc(c.priority.baseScore == null ? "Unassessed" : "Base attractiveness: "+c.priority.baseScore+"; "+(c.priority.tasScore == null ? "TAS unknown, no adjustment" : Math.round((1-c.priority.tasWeight)*100)+"% base + "+Math.round(c.priority.tasWeight*100)+"% illustrative TAS band: "+c.priority.tasScore))}">${c.priority.score ?? "—"}</td>\n      <td class="score" title="Illustrative annual overall TAS, not verified spend">${formatTas(tasTableValue(c))}</td>
       <td>${esc(c.priority.pillar)}</td>
@@ -1050,6 +1061,19 @@ $("sampleBtn").onclick = async () => {
   }
 };
 
+$("territoryBtn").onclick = async () => {
+  const btn = $("territoryBtn");
+  btn.disabled = true;
+  try {
+    const result = await api("/api/territory/import", {method:"POST"});
+    $("cohortFilter").value = "active";
+    selectedCompanies.clear(); updateSelectionLabel();
+    await load();
+    notice(`Selected cohort: ${result.selected} accounts; ${result.added} added, ${result.existing} already present. Existing research retained. No research was queued.`);
+  } catch (e) { notice(e.message); }
+  finally { btn.disabled = false; }
+};
+
 $("crunchbaseBtn").onclick = async () => {
   try {
     const response = await fetch("/crunchbase-companies.csv");
@@ -1125,7 +1149,7 @@ $("overlay").onclick = e => {
   }
 };
 
-["search", "nativeFilter", "statusFilter", "tierFilter"].forEach(id => {
+["search", "nativeFilter", "statusFilter", "tierFilter", "cohortFilter"].forEach(id => {
   $(id).addEventListener(
     id === "search" ? "input" : "change",
     render
