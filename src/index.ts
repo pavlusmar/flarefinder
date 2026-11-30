@@ -1,4 +1,5 @@
 import { signalEvidenceValid } from "./analysis/signal-validation";
+import territoryUniverse from "./analysis/territory-universe.json";
 import { checkedClaims, evidenceLedger, evidenceManifest, fingerprint } from "./analysis/ledger";
 import { commercialFacts } from "../public/commercial-facts.js";
 import { capabilityProfiles } from "./analysis/capabilities";
@@ -1728,6 +1729,8 @@ async function route(
       aiConfigured: !!env.AI,
       dbConfigured: !!env.DB,
       model: env.ANALYSIS_MODEL||DEFAULT_ANALYST,
+      buyerSignalModel: env.BUYER_SIGNAL_MODEL?.trim()||BUYER_SIGNAL_DEFAULT_MODEL,
+      buyerSignalConfigured: !!env.GEMINI_API_KEY,
       decisionModel: env.REASONING_PIPELINE==="v6"?"evidence-rules-v2":DECISION_MODEL,
       researchRevision: env.REASONING_PIPELINE==="v6"?"commercial-v6-compact":env.REASONING_PIPELINE==="v5"?"evidence-pipeline-v5":"evidence-pipeline-v4", analystModel:env.ANALYSIS_MODEL||DEFAULT_ANALYST, evaluatorModel:env.EVALUATION_MODEL||DEFAULT_EVALUATOR, analystModels:allowedAnalysts(env), modelProvider:"workers-ai", aiGatewayConfigured:!!env.AI_GATEWAY_ID?.trim(), aiGatewayId:env.AI_GATEWAY_ID?.trim()||null, paidFallback:false, benchmarkRevision:"saved-dossier-v1"
     });
@@ -1735,6 +1738,9 @@ async function route(
 
   if(path==="/api/research-status" && request.method==="GET") {
     return json((await env.DB.prepare("SELECT company_id,status,stage,active_run,analyzed_at,error,updated_at FROM research").all()).results);
+  }
+  if (path === "/api/territory" && request.method === "GET") {
+    return json({ total:territoryUniverse.length, active:territoryUniverse.filter(c=>c.active).length, accounts:territoryUniverse.map(c=>({...c,id:idFor(c.name)})) });
   }
   if (path === "/api/companies" &&
       request.method === "GET") {
@@ -1910,6 +1916,21 @@ async function route(
   }
 
   if(["/api/sync-curated","/api/cleanup-excluded"].includes(path)) return error("Territory maintenance is additive. Historical accounts and reports are retained.",410);
+
+  // Source-labelled cohort seed: never overwrite existing account data, research or history.
+  if (path === "/api/territory/import" && request.method === "POST") {
+    const active=territoryUniverse.filter(c=>c.active);
+    let added=0;
+    for (let offset=0; offset<active.length; offset+=25) {
+      const group=active.slice(offset,offset+25);
+      const results=await env.DB.batch(group.flatMap(c=>[
+        env.DB.prepare("INSERT OR IGNORE INTO companies(id,name,description) VALUES(?,?,?)").bind(idFor(c.name),c.name,"Source-listed territory candidate: "+c.source),
+        env.DB.prepare("INSERT OR IGNORE INTO research(company_id,status) VALUES(?,'unresearched')").bind(idFor(c.name))
+      ]));
+      added+=results.filter((_,i)=>i%2===0).reduce((n,r)=>n+(r.meta.changes||0),0);
+    }
+    return json({ selected:active.length, added, existing:active.length-added, retained_legacy:territoryUniverse.length-active.length });
+  }
 
   if (path === "/api/import" &&
       request.method === "POST") {
