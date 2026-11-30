@@ -1923,11 +1923,11 @@ async function route(
     let added=0;
     for (let offset=0; offset<active.length; offset+=25) {
       const group=active.slice(offset,offset+25);
-      const results=await env.DB.batch(group.flatMap(c=>[
-        env.DB.prepare("INSERT OR IGNORE INTO companies(id,name,description) VALUES(?,?,?)").bind(idFor(c.name),c.name,"Source-listed territory candidate: "+c.source),
-        env.DB.prepare("INSERT OR IGNORE INTO research(company_id,status) VALUES(?,'unresearched')").bind(idFor(c.name))
-      ]));
-      added+=results.filter((_,i)=>i%2===0).reduce((n,r)=>n+(r.meta.changes||0),0);
+      const results=await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO companies(id,name,description) VALUES "+group.map(()=>"(?,?,?)").join(",")).bind(...group.flatMap(c=>[idFor(c.name),c.name,"Source-listed territory candidate: "+c.source])),
+        env.DB.prepare("INSERT OR IGNORE INTO research(company_id,status) VALUES "+group.map(()=>"(?, 'unresearched')").join(",")).bind(...group.map(c=>idFor(c.name)))
+      ]);
+      added+=results[0].meta.changes||0;
     }
     return json({ selected:active.length, added, existing:active.length-added, retained_legacy:territoryUniverse.length-active.length });
   }
