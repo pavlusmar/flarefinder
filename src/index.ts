@@ -2072,7 +2072,7 @@ async function geminiBuyerSignals(env:Env,system:string,user:string) {
   const text=rows(record(candidate.content).parts).filter(p=>p.thought!==true).map(p=>str(p.text)).join("");
   if(!text.trim()) throw new Error("missing-content");
   const usage=record(data.usageMetadata);
-  return {text,usage:{model,input_tokens:num(usage.promptTokenCount),output_tokens:num(usage.candidatesTokenCount)+num(usage.thoughtsTokenCount),elapsed_ms:Date.now()-started}};
+  return {text,usage:{model,input_tokens:num(usage.promptTokenCount),output_tokens:num(usage.candidatesTokenCount)===null?null:(num(usage.candidatesTokenCount)??0)+(num(usage.thoughtsTokenCount)??0),elapsed_ms:Date.now()-started}};
 }
 async function extractBuyerSignals(env:Env,id:string):Promise<Response>{
   try{
